@@ -183,10 +183,7 @@ fn pack_config(options: &Options, directory: &Path) -> Result<Vec<u8>, String> {
     let game = win::ansi(options.game.as_ref())?;
     let player = append(&mut data, player.as_bytes_with_nul());
     let game = append(&mut data, game.as_bytes_with_nul());
-    let map = if let Some(path) = options
-        .map
-        .as_ref()
-        .filter(|_| (options.host || options.single) && !options.headful)
+    let map = if let Some(path) = options.map.as_ref().filter(|_| options.host && !options.headful)
     {
         // Absolute with backslashes: the game copies this path verbatim
         // into its map-distribution record, where the file name is cut at
@@ -226,7 +223,7 @@ fn pack_config(options: &Options, directory: &Path) -> Result<Vec<u8>, String> {
     let fields = [
         u32::from(options.headful),
         u32::from(options.host),
-        u32::from(options.single),
+        options.player_count,
         options.race as u32,
         options.provider,
         options
@@ -487,23 +484,16 @@ pub fn run(options: &Options) -> Result<u32, String> {
         .ok_or("StarCraft must have a working directory")?;
     let mut launcher = LauncherImage::read()?;
     let config = pack_config(options, directory)?;
-    // BWAPI 4.x ignores the registry InstallPath and locates bwapi.ini
-    // through the BWAPI_CONFIG_INI environment variable, so the child
-    // gets it derived from --installpath when provided
-    if let Some(path) = &options.install_path {
-        let ini = path.join("bwapi-data").join("bwapi.ini");
-        if ini.is_file() {
-            let current = env::var_os("BWAPI_CONFIG_INI");
-            if current.as_deref() != Some(ini.as_os_str()) {
-                // SAFETY: single-threaded startup before the child exists
-                unsafe { env::set_var("BWAPI_CONFIG_INI", &ini) };
-            }
-        }
-    }
     let exe_path = win::wide(exe.as_os_str())?;
-    // The game runs with the launcher's working directory so bots, logs, and
-    // dumps stay in the caller's folder instead of the game install dir.
-    let workdir = win::wide(env::current_dir().unwrap_or_else(|_| directory.to_owned()).as_os_str())?;
+    // Headless runs keep the launcher's working directory so bots, logs, and
+    // dumps stay in the caller's folder. The native UI path loads MPQs
+    // relative to the working directory and needs the game's own folder.
+    let workdir = if options.headful {
+        directory
+    } else {
+        &env::current_dir().unwrap_or_else(|_| directory.to_owned())
+    };
+    let workdir = win::wide(workdir.as_os_str())?;
     let mut command_line: Vec<_> = [0x22]
         .into_iter()
         .chain(exe_path.iter().copied().take(exe_path.len() - 1))

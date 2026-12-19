@@ -25,9 +25,12 @@ const USAGE: &str = "Usage: bwheadless [options]
 
   -e, --exe FILE              Game executable (default: StarCraft.exe)
       --headful               Run the game with its native UI
-  -h, --host                  Host a headless melee game (requires --map)
-      --single                Host a headless single player melee game against
-                              computers (requires --map)
+  -h, --host N                Host a headless melee game, starting once N
+                              players (1..=8) have taken slots (requires --map)
+      --single                Reserved: a true single player game against the
+                              built-in AI. Works with --headful through BWAPI
+                              auto_menu today; headless is not implemented
+                              (use -h 1 for a network match that starts alone)
   -j, --join                  Join a headless game (default)
   -n, --name NAME             Player name (default: playername)
   -g, --game NAME             Host game name or exact join filter

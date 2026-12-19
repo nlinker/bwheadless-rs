@@ -6,6 +6,10 @@ pub struct Options {
     pub exe: PathBuf,
     pub headful: bool,
     pub host: bool,
+    /// Player count for -h: the match starts once this many slots are taken.
+    pub player_count: u32,
+    /// Reserved: a true single player game against the built-in AI.
+    /// Only --single --headful (BWAPI auto_menu) works today.
     pub single: bool,
     pub name: String,
     pub game: String,
@@ -23,6 +27,7 @@ impl Default for Options {
             exe: "StarCraft.exe".into(),
             headful: false,
             host: false,
+            player_count: 0,
             single: false,
             name: "playername".into(),
             game: String::new(),
@@ -50,9 +55,20 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
         match flag.as_str() {
             "--help" => return Ok(None),
             "-e" | "--exe" => options.exe = value()?.into(),
-            "-h" | "--host" => options.host = true,
+            "-h" | "--host" => {
+                let value = value()?;
+                let count: u32 = value
+                    .parse()
+                    .map_err(|_| format!("invalid player count: {value}"))?;
+                if !(1..=8).contains(&count) {
+                    return Err(format!("player count must be 1..=8: {count}"));
+                }
+                options.host = true;
+                options.player_count = count;
+            }
             "-j" | "--join" => {
                 options.host = false;
+                options.player_count = 0;
                 options.single = false;
             }
             "-n" | "--name" => options.name = value()?.into(),
@@ -94,16 +110,26 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
         }
     }
 
-    if options.host || options.single {
+    if options.host {
         if options.map.is_none() {
-            return Err("--host and --single require --map FILE".into());
+            return Err("--host requires --map FILE".into());
         }
         if options.game.is_empty() {
             options.game.clone_from(&options.name);
         }
     }
-    if options.single && options.host {
-        return Err("--single replaces --host: pass only one of them".into());
+    if options.single {
+        if options.host {
+            return Err("--single replaces --host: pass only one of them".into());
+        }
+        if options.map.is_none() {
+            return Err("--single requires --map FILE".into());
+        }
+        if !options.headful {
+            // The headless true single player path is not implemented yet;
+            // a network match that starts alone is -h 1.
+            return Err("--single without --headful is not implemented yet: use -h 1".into());
+        }
     }
     Ok(Some(options))
 }
@@ -124,19 +150,23 @@ mod tests {
     #[test]
     fn original_defaults_and_host_defaults() {
         assert_eq!(parse_flags(&[]).unwrap(), Some(Options::default()));
-        let host = parse_flags(&["-h", "-m", "maps/(2)Map.scx", "-n", "bot", "-r", "Z"])
+        let host = parse_flags(&["-h", "2", "-m", "maps/(2)Map.scx", "-n", "bot", "-r", "Z"])
             .unwrap()
             .unwrap();
         assert!(host.host);
+        assert_eq!(host.player_count, 2);
         assert_eq!(host.game, "bot");
         assert_eq!(host.race, 0);
         assert!(parse_flags(&["-h"]).is_err());
+        assert!(parse_flags(&["-h", "0", "-m", "maps/(2)Map.scx"]).is_err());
+        assert!(parse_flags(&["-h", "9", "-m", "maps/(2)Map.scx"]).is_err());
     }
 
     #[test]
     fn flags_are_processed_in_order() {
         let options = parse_flags(&[
             "-h",
+            "2",
             "-j",
             "-g",
             "match",
@@ -177,15 +207,15 @@ mod tests {
     }
 
     #[test]
-    fn single_requires_a_map_and_alone() {
-        let single = parse_flags(&["--single", "-m", "maps/(2)Map.scx", "-g", "solo"])
+    fn single_is_reserved_for_headful() {
+        let headful = parse_flags(&["--single", "--headful", "-m", "maps/(2)Map.scx"])
             .unwrap()
             .unwrap();
-        assert!(single.single);
-        assert!(!single.host);
-        assert!(!parse_flags(&["--single"]).is_ok_and(|options| options.is_some()));
-        assert!(parse_flags(&["--single", "-h", "-m", "maps/(2)Map.scx"]).is_err());
-        let join = parse_flags(&["--single", "-m", "maps/(2)Map.scx", "-j"])
+        assert!(headful.single && headful.headful);
+        assert!(!parse_flags(&["--single", "-m", "maps/(2)Map.scx"]).is_ok_and(|o| o.is_some()));
+        assert!(parse_flags(&["--single", "-h", "1", "-m", "maps/(2)Map.scx"]).is_err());
+        assert!(parse_flags(&["--single", "--headful"]).is_err());
+        let join = parse_flags(&["--single", "--headful", "-m", "maps/(2)Map.scx", "-j"])
             .unwrap()
             .unwrap();
         assert!(!join.single && !join.host);

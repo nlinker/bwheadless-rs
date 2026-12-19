@@ -33,7 +33,7 @@ mod hooks;
 pub struct Config {
     pub headful: u32,
     pub host: u32,
-    pub single: u32,
+    pub player_count: u32,
     pub race: i32,
     pub provider: u32,
     pub lan_address: u32,

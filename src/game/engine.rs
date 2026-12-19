@@ -237,7 +237,9 @@ unsafe fn join(config: &Config) -> Result<(), String> {
 }
 
 unsafe fn wait_in_lobby(config: &Config) {
-    let single = config.single != 0;
+    // Starting alone means no remote player ever pumps the map transfer,
+    // so the host's self-recipient slot must be dropped before 0x452460.
+    let alone = config.host != 0 && config.player_count <= 1;
     let mut race_changed = false;
     let mut started = false;
     let mut last_progress = GetTickCount();
@@ -276,7 +278,7 @@ unsafe fn wait_in_lobby(config: &Config) {
         if result == 81 {
             Sleep(1);
         }
-        if single && race_changed && !started {
+        if alone && race_changed && !started {
             // The lobby registers the host itself as a map recipient;
             // nothing ever pumps that transfer, and 0x452460 waits on
             // it forever. With no remote players there is nothing to
@@ -287,11 +289,11 @@ unsafe fn wait_in_lobby(config: &Config) {
                 println!("starting game");
             }
         }
-        if !single && read::<i32>(IS_HOST) != 0 && !started {
+        if !alone && read::<i32>(IS_HOST) != 0 && !started {
             let humans = (0..12)
                 .filter(|slot| read::<u8>(PLAYERS + 0x24 * slot + 8) == 2)
                 .count();
-            if humans >= 2 {
+            if humans >= config.player_count as usize {
                 started = game_fn!(0x452460, unsafe extern "C" fn() -> u8)() != 0;
                 if started {
                     println!("starting game");
@@ -387,10 +389,11 @@ pub(super) unsafe fn run(config: &Config) -> Result<(), String> {
     write(DIALOG_UPDATE, ignore_dialog as DialogUpdate);
     write(0x6d11bc, -1i32); // glGluesMode, which BWAPI inspects during lobby updates
 
-    // --single rides the proven network host flow and starts alone, the way
-    // the bytekeeper fork did (its -h <n> starts at n players): the game's
-    // own single player branch proved too entangled with the replaced UI.
-    if config.host != 0 || config.single != 0 {
+    // -h 1 rides the proven network host flow and starts alone, the way
+    // the bytekeeper fork does (its -h <n> starts at n players): the
+    // game's own single player branch proved too entangled with the
+    // replaced UI.
+    if config.host != 0 {
         host(config)?;
     } else {
         join(config)?;
