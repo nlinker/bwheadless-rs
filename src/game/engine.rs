@@ -286,22 +286,6 @@ unsafe fn wait_in_lobby(config: &Config) {
             // it forever. With no remote players there is nothing to
             // transfer - drop the slot and the start gate passes.
             write(0x596890, 0i32);
-            if config.single != 0 {
-                // A computer opponent in the second slot, written directly
-                // the way the single player setup dialog does.
-                let slot = PLAYERS + 0x24;
-                write(slot, 1i32); // id
-                write(slot + 4, -1i32); // storm id: no network peer
-                write::<u8>(slot + 8, 5); // slot type: computer
-                write::<u8>(slot + 9, 2); // race: Protoss
-                write::<u8>(slot + 10, 1); // team
-                // Single player routing from here on: skip the multiplayer
-                // start countdown and let the frame branch the main loop
-                // takes for single player reach the BWAPI tick.
-                write(IS_MULTIPLAYER, 0i32);
-                write(WINDOW_ACTIVE, 1i32);
-                println!("single player: computer opponent added");
-            }
             started = game_fn!(0x452460, unsafe extern "C" fn() -> u8)() != 0;
             if started {
                 println!("starting game");
@@ -397,6 +381,51 @@ unsafe fn play(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
+unsafe fn start_single(config: &Config) -> Result<(), String> {
+    let (info, _) = game_info(config)?;
+    // 0x4DBE50 takes the first free slot for the local player, copying
+    // the name from the global buffer run() filled.
+    if game_fn!(0x4dbe50, unsafe extern "C" fn() -> i32)() == 0 {
+        return Err("could not take a player slot".into());
+    }
+    // The game's own create wrapper (EBX provider, EAX create record):
+    // provider init, SNetCreateGame, the record into GAME_DATA, host id
+    // and slot initialization. No lobby glue runs, so no start countdown.
+    let created: i32;
+    asm!(
+        "push ebx", "mov ebx, eax", "xchg eax, edx", "mov edx, 0x4d3fc0", "call edx", "pop ebx",
+        in("eax") config.provider, in("edx") info.as_ptr(),
+        lateout("eax") created, lateout("edx") _,
+        clobber_abi("C"),
+    );
+    if created == 0 {
+        return Err("single player game creation failed".into());
+    }
+    // The state the single player setup dialog leaves behind at OK:
+    // single routing, the setup glue flags, no replay, no lobby.
+    write(GAME_MODE, 1i32);
+    write(IS_MULTIPLAYER, 0i32);
+    write(WINDOW_ACTIVE, 1i32);
+    write::<u8>(0x59686d, 1);
+    write::<u8>(0x596871, 2);
+    write::<u8>(0x596877, 0);
+    write(IS_REPLAY, 0i32);
+    write(0x6d1218, 0i32);
+    // Own race and a computer opponent, written directly the way the
+    // setup dialog writes slots.
+    let own = PLAYERS + 0x24 * read::<u32>(LOCAL_NATION_ID);
+    write::<u8>(own + 9, config.race as u8);
+    write::<u8>(own + 10, 1);
+    let cpu = PLAYERS + 0x24;
+    write(cpu, 1i32); // id
+    write(cpu + 4, -1i32); // storm id: no network peer
+    write::<u8>(cpu + 8, 5); // slot type: computer
+    write::<u8>(cpu + 9, 2); // race: Protoss
+    write::<u8>(cpu + 10, 1); // team
+    println!("single player game created");
+    Ok(())
+}
+
 pub(super) unsafe fn run(config: &Config) -> Result<(), String> {
     let t0 = GetTickCount();
     game_fn!(0x4daf30, unsafe extern "C" fn())(); // PreInitData
@@ -415,17 +444,22 @@ pub(super) unsafe fn run(config: &Config) -> Result<(), String> {
     write(DIALOG_UPDATE, ignore_dialog as DialogUpdate);
     write(0x6d11bc, -1i32); // glGluesMode, which BWAPI inspects during lobby updates
 
-    // -h 1 rides the proven network host flow and starts alone, the way
-    // the bytekeeper fork does (its -h <n> starts at n players): the
-    // game's own single player branch proved too entangled with the
-    // replaced UI.
-    if config.host != 0 {
+    // True single player skips the lobby entirely: the create wrapper
+    // leaves the game one state write away from loading.
+    if config.single != 0 {
+        start_single(config)?;
+    } else if config.host != 0 {
         host(config)?;
     } else {
         join(config)?;
     }
     println!("timing host {} ms", GetTickCount().wrapping_sub(t1));
     let t2 = GetTickCount();
+    if config.single != 0 {
+        let result = play(config);
+        println!("timing play {} ms", GetTickCount().wrapping_sub(t2));
+        return result;
+    }
     if game_fn!(0x4d4130, unsafe extern "C" fn() -> i32)() == 0 {
         return Err("could not initialize the multiplayer lobby".into());
     }
