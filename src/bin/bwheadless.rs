@@ -42,6 +42,9 @@ const USAGE: &str = "Usage: bwheadless [options]
       --localpc               Use BWAPI Local PC (SMEM)
       --lan-sendto IP         Override the LAN destination IPv4 address
       --installpath PATH      Override BWAPI's StarCraft InstallPath
+  -gs, --latency-frames N    Host only: frames per network turn (default: 0).
+                              Higher values run faster: 6 is roughly twice
+                              the throughput of 0 or 3, 12 hangs a pair
       --help                  Show this help
 ";
 

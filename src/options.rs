@@ -11,6 +11,10 @@ pub struct Options {
     /// Reserved: a true single player game against the built-in AI.
     /// Only --single --headful (BWAPI auto_menu) works today.
     pub single: bool,
+    /// Host only: frames per network turn (create info byte 0x26).
+    /// Higher values trade input latency for throughput: 0/3 ~61 fps,
+    /// 6 ~116 fps, 12 hangs the pair on this build.
+    pub latency_frames: u8,
     pub name: String,
     pub game: String,
     pub map: Option<PathBuf>,
@@ -29,6 +33,7 @@ impl Default for Options {
             host: false,
             player_count: 0,
             single: false,
+            latency_frames: 0,
             name: "playername".into(),
             game: String::new(),
             map: None,
@@ -102,6 +107,12 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
                     ip.parse()
                         .map_err(|_| format!("invalid IPv4 address: {ip}"))?,
                 );
+            }
+            "-gs" | "--latency-frames" => {
+                let value = value()?;
+                options.latency_frames = value
+                    .parse()
+                    .map_err(|_| format!("invalid latency frame count: {value}"))?;
             }
             "--installpath" => options.install_path = Some(value()?.into()),
             "--headful" => options.headful = true,
@@ -204,6 +215,21 @@ mod tests {
         ] {
             assert!(parse_flags(flags).is_err());
         }
+    }
+
+    #[test]
+    fn latency_frames_defaults_and_parses() {
+        assert_eq!(Options::default().latency_frames, 0);
+        let host = parse_flags(&["-h", "2", "-m", "maps/(2)Map.scx", "--latency-frames", "6"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(host.latency_frames, 6);
+        let short = parse_flags(&["-h", "1", "-m", "maps/(2)Map.scx", "-gs", "3"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(short.latency_frames, 3);
+        assert!(parse_flags(&["-h", "1", "-m", "maps/(2)Map.scx", "-gs", "256"]).is_err());
+        assert!(parse_flags(&["-h", "1", "-m", "maps/(2)Map.scx", "-gs"]).is_err());
     }
 
     #[test]

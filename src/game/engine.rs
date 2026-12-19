@@ -156,7 +156,8 @@ unsafe fn game_info(config: &Config) -> Result<([u8; 0x1c + 128], usize), String
     copy_c_string(info.as_mut_ptr().add(0x4d), 32, CStr::from_ptr(scenario));
     info[0x20..0x22].copy_from_slice(&width.to_le_bytes());
     info[0x22..0x24].copy_from_slice(&height.to_le_bytes());
-    info[0x24..0x28].copy_from_slice(&[1, players as u8, 0, 1]);
+    // 0x26 is the latency frame count: frames per network turn.
+    info[0x24..0x28].copy_from_slice(&[1, players as u8, config.latency_frames as u8, 1]);
     info[0x28..0x2c].copy_from_slice(&MELEE.to_le_bytes());
     let hash = game_fn!(0x4d9cd0, unsafe extern "C" fn() -> u32)();
     info[0x2c..0x30].copy_from_slice(&hash.to_le_bytes());
