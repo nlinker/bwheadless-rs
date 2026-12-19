@@ -1,4 +1,4 @@
-use super::{config, copy_c_string, engine, exit_game, fatal, game_fn, printable, read, Config};
+use super::{config, copy_c_string, engine, exit_game, fatal, printable, read, Config};
 use crate::{runtime::Lock, win, x86};
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 use core::arch::global_asm;
@@ -69,7 +69,7 @@ fn shim(address: u32, generate: impl FnOnce(u32) -> Result<Vec<u8>, String>) -> 
 pub(super) fn install_common(config: &Config) -> Result<(), String> {
     let storm = module(c"storm.dll", false)?;
     let registry = win::symbol(storm, 422usize as *const u8)?;
-    wrap(registry, install_path as usize as u32, &SREG)?;
+    wrap(registry, install_path as *const () as usize as u32, &SREG)?;
 
     // Native Windows respects PIPE_NOWAIT. Wine releases that block in
     // ConnectNamedPipe need the asynchronous workaround used by the C++ port.
@@ -77,12 +77,12 @@ pub(super) fn install_common(config: &Config) -> Result<(), String> {
     if win::symbol(ntdll, c"wine_get_version".as_ptr().cast()).is_ok() {
         let kernel = module(c"kernel32.dll", false)?;
         let pipe = win::symbol(kernel, c"ConnectNamedPipe".as_ptr().cast())?;
-        wrap(pipe, connect_named_pipe as usize as u32, &PIPE_CONNECT)?;
+        wrap(pipe, connect_named_pipe as *const () as usize as u32, &PIPE_CONNECT)?;
     }
     if config.lan_address != 0 {
         let ws = module(c"ws2_32.dll", true)?;
         let address = win::symbol(ws, c"sendto".as_ptr().cast())?;
-        wrap(address, sendto as usize as u32, &SENDTO)?;
+        wrap(address, sendto as *const () as usize as u32, &SENDTO)?;
     }
     Ok(())
 }
@@ -118,21 +118,21 @@ const CMD_GAME_HASH: u32 = 0x47cdd0;
 const CHK_VCOD: u32 = 0x4cbc40;
 
 pub(super) fn install_headless() -> Result<(), String> {
-    jump(WIN_MAIN, win_main as usize as u32)?;
-    jump(DO_NET_TBL_ERROR, network_error as usize as u32)?;
-    jump(LOBBY_START, lobby_start as usize as u32)?;
-    jump(TIMEOUT_PROC_DROPDOWN, wait_for_players as usize as u32)?;
-    jump(ERR_MESSAGE_BOX, error_box as usize as u32)?;
-    jump(SIGNAL_HANDLER, ignore_signal as usize as u32)?;
+    jump(WIN_MAIN, win_main as *const () as usize as u32)?;
+    jump(DO_NET_TBL_ERROR, network_error as *const () as usize as u32)?;
+    jump(LOBBY_START, lobby_start as *const () as usize as u32)?;
+    jump(TIMEOUT_PROC_DROPDOWN, wait_for_players as *const () as usize as u32)?;
+    jump(ERR_MESSAGE_BOX, error_box as *const () as usize as u32)?;
+    jump(SIGNAL_HANDLER, ignore_signal as *const () as usize as u32)?;
     // CHK_VCOD both accepts identical maps and clears the host's pending
     // map-transfer recipient; forcing it left the pair lobby stuck. Our
     // host and joiner share the map file, so the real check passes alone.
-    // jump(CHK_VCOD, accept_map as usize as u32)?;
+    // jump(CHK_VCOD, accept_map as *const () as usize as u32)?;
 
-    jump(LOBBY_CHAT, bwh_lobby_chat as usize as u32)?;
-    jump(SET_IN_GAME_INPUT_PROCS, bwh_input_procs as usize as u32)?;
-    jump(DISPLAY_TEXT_MESSAGE, bwh_display_text as usize as u32)?;
-    jump(SYS_WARN_FILE_NOT_FOUND, bwh_missing_file as usize as u32)?;
+    jump(LOBBY_CHAT, bwh_lobby_chat as *const () as usize as u32)?;
+    jump(SET_IN_GAME_INPUT_PROCS, bwh_input_procs as *const () as usize as u32)?;
+    jump(DISPLAY_TEXT_MESSAGE, bwh_display_text as *const () as usize as u32)?;
+    jump(SYS_WARN_FILE_NOT_FOUND, bwh_missing_file as *const () as usize as u32)?;
     let original = win::read::<19>(unsafe { GetCurrentProcess() }, CMD_GAME_HASH)?;
     shim(CMD_GAME_HASH, |base| {
         let entry = base + 32;
@@ -140,7 +140,7 @@ pub(super) fn install_headless() -> Result<(), String> {
         // This game function takes EDI as input and returns the hash check in EAX.
         x86::append_branch(&mut code, base, 0xe8, entry);
         code.push(0x50); // push eax
-        x86::append_branch(&mut code, base, 0xe8, validate_hash as usize as u32);
+        x86::append_branch(&mut code, base, 0xe8, validate_hash as *const () as usize as u32);
         code.push(0xc3);
         code.resize(32, 0xcc);
         code.extend(x86::trampoline(&original, CMD_GAME_HASH, entry)?);
@@ -380,6 +380,8 @@ extern "C" fn ignore_signal(_: u32, _: u32) -> u32 {
     0
 }
 
+// Referenced only by the commented-out CHK_VCOD jump above.
+#[allow(dead_code)]
 extern "system" fn accept_map(_: u32, _: u32, _: u32) -> u32 {
     1
 }

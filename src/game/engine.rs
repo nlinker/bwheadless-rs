@@ -1,4 +1,4 @@
-use super::{copy_c_string, game_fn, printable, read, write, Config};
+use super::{copy_c_string, printable, read, write, Config};
 use alloc::{format, string::String};
 use core::arch::asm;
 use core::ffi::{c_char, c_void, CStr};
@@ -62,7 +62,7 @@ unsafe fn find_game(name: &CStr) -> *mut u8 {
     };
     asm!(
         "push edi", "mov edi, eax", "push ecx", "mov edx, 0x4d37c0", "call edx", "pop edi",
-        in("eax") &mut search, in("ecx") visit as usize,
+        in("eax") &mut search, in("ecx") visit as *const () as usize,
         clobber_abi("C"),
     );
     search.found

@@ -271,8 +271,8 @@ impl LauncherImage {
             Ok(rva)
         };
         Ok(Self {
-            restore_imports: code_rva(image::restore_imports as usize)?,
-            start_game: code_rva(game::start as usize)?,
+            restore_imports: code_rva(image::restore_imports as *const () as usize)?,
+            start_game: code_rva(game::start as *const () as usize)?,
             image,
         })
     }

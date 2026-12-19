@@ -22,7 +22,6 @@ macro_rules! game_fn {
         core::mem::transmute::<usize, $signature>($address as usize)
     };
 }
-use game_fn;
 
 mod engine;
 mod hooks;
