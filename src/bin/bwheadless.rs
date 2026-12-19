@@ -27,10 +27,10 @@ const USAGE: &str = "Usage: bwheadless [options]
       --headful               Run the game with its native UI
   -h, --host N                Host a headless melee game, starting once N
                               players (1..=8) have taken slots (requires --map)
-      --single                Reserved: a true single player game against the
-                              built-in AI. Works with --headful through BWAPI
-                              auto_menu today; headless is not implemented
-                              (use -h 1 for a network match that starts alone)
+      --single                A single player game (requires --map). With
+                              --headful: BWAPI auto_menu against the built-in
+                              AI. Headless (experimental): a network match
+                              alone, switched to single player routing
   -j, --join                  Join a headless game (default)
   -n, --name NAME             Player name (default: playername)
   -g, --game NAME             Host game name or exact join filter

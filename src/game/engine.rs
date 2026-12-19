@@ -12,6 +12,7 @@ const MAP_HEIGHT: u32 = 0x57f1d6;
 const LOCAL_STORM_ID: u32 = 0x51268c;
 const LOCAL_NATION_ID: u32 = 0x512684;
 const IS_MULTIPLAYER: u32 = 0x57f0b4;
+const WINDOW_ACTIVE: u32 = 0x51bfa8;
 const IS_HOST: u32 = 0x596888;
 const IS_EXPANSION: u32 = 0x58f440;
 const ALLOW_RANDOM: u32 = 0x6d11c8;
@@ -285,6 +286,22 @@ unsafe fn wait_in_lobby(config: &Config) {
             // it forever. With no remote players there is nothing to
             // transfer - drop the slot and the start gate passes.
             write(0x596890, 0i32);
+            if config.single != 0 {
+                // A computer opponent in the second slot, written directly
+                // the way the single player setup dialog does.
+                let slot = PLAYERS + 0x24;
+                write(slot, 1i32); // id
+                write(slot + 4, -1i32); // storm id: no network peer
+                write::<u8>(slot + 8, 5); // slot type: computer
+                write::<u8>(slot + 9, 2); // race: Protoss
+                write::<u8>(slot + 10, 1); // team
+                // Single player routing from here on: skip the multiplayer
+                // start countdown and let the frame branch the main loop
+                // takes for single player reach the BWAPI tick.
+                write(IS_MULTIPLAYER, 0i32);
+                write(WINDOW_ACTIVE, 1i32);
+                println!("single player: computer opponent added");
+            }
             started = game_fn!(0x452460, unsafe extern "C" fn() -> u8)() != 0;
             if started {
                 println!("starting game");
@@ -313,12 +330,20 @@ pub(super) unsafe fn receive_messages() {
     game_fn!(0x485f70, unsafe extern "C" fn() -> i32)();
 }
 
-unsafe fn play() -> Result<(), String> {
+unsafe fn play(config: &Config) -> Result<(), String> {
     let game_mode: i32 = read(GAME_MODE);
     if game_mode != 1 {
         return Err(format!("unexpected game mode {game_mode}"));
     }
-    write(GAME_MODE, 3i32);
+    if config.single != 0 {
+        // True single player routing: the single frame branch skips the
+        // BWAPI tick unless the window is marked active (0x51bfa8, set by
+        // WndProc's WM_ACTIVATE, which never fires headless) and multi-
+        // player turn routing is off.
+        write(IS_MULTIPLAYER, 0i32);
+        write(WINDOW_ACTIVE, 1i32);
+        println!("single player routing");
+    }    write(GAME_MODE, 3i32);
     write(ALLOW_RANDOM, 1i32);
     let loaded = game_fn!(0x4ef100, unsafe extern "C" fn() -> i32)();
     write(ALLOW_RANDOM, 0i32);
@@ -409,7 +434,7 @@ pub(super) unsafe fn run(config: &Config) -> Result<(), String> {
     wait_in_lobby(config);
     println!("timing lobbywait {} ms", GetTickCount().wrapping_sub(t3));
     let t4 = GetTickCount();
-    let result = play();
+    let result = play(config);
     println!("timing play {} ms", GetTickCount().wrapping_sub(t4));
     result
 }

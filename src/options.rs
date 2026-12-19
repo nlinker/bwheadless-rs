@@ -121,14 +121,6 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
         }
     }
 
-    if options.host {
-        if options.map.is_none() {
-            return Err("--host requires --map FILE".into());
-        }
-        if options.game.is_empty() {
-            options.game.clone_from(&options.name);
-        }
-    }
     if options.single {
         if options.host {
             return Err("--single replaces --host: pass only one of them".into());
@@ -137,9 +129,19 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
             return Err("--single requires --map FILE".into());
         }
         if !options.headful {
-            // The headless true single player path is not implemented yet;
-            // a network match that starts alone is -h 1.
-            return Err("--single without --headful is not implemented yet: use -h 1".into());
+            // Experimental: a headless single player game rides the proven
+            // SMEM host flow alone, then the engine switches the match to
+            // single player routing before the first frame.
+            options.host = true;
+            options.player_count = 1;
+        }
+    }
+    if options.host {
+        if options.map.is_none() {
+            return Err("--host requires --map FILE".into());
+        }
+        if options.game.is_empty() {
+            options.game.clone_from(&options.name);
         }
     }
     Ok(Some(options))
@@ -233,14 +235,19 @@ mod tests {
     }
 
     #[test]
-    fn single_is_reserved_for_headful() {
+    fn single_modes() {
         let headful = parse_flags(&["--single", "--headful", "-m", "maps/(2)Map.scx"])
             .unwrap()
             .unwrap();
-        assert!(headful.single && headful.headful);
-        assert!(!parse_flags(&["--single", "-m", "maps/(2)Map.scx"]).is_ok_and(|o| o.is_some()));
+        assert!(headful.single && headful.headful && !headful.host);
+        // Headless single rides the SMEM host flow alone.
+        let headless = parse_flags(&["--single", "-m", "maps/(2)Map.scx"])
+            .unwrap()
+            .unwrap();
+        assert!(headless.single && headless.host && headless.player_count == 1);
         assert!(parse_flags(&["--single", "-h", "1", "-m", "maps/(2)Map.scx"]).is_err());
         assert!(parse_flags(&["--single", "--headful"]).is_err());
+        assert!(parse_flags(&["--single"]).is_err());
         let join = parse_flags(&["--single", "--headful", "-m", "maps/(2)Map.scx", "-j"])
             .unwrap()
             .unwrap();
