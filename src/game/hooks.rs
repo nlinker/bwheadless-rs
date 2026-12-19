@@ -87,26 +87,54 @@ pub(super) fn install_common(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn install_headless() -> Result<(), String> {
-    jump(0x4e0ae0, win_main as usize as u32)?;
-    jump(0x4bb300, network_error as usize as u32)?;
-    jump(0x44fd30, lobby_start as usize as u32)?;
-    jump(0x4a3380, wait_for_players as usize as u32)?;
-    jump(0x4208e0, error_box as usize as u32)?;
-    jump(0x40c8d5, ignore_signal as usize as u32)?;
-    // The native CHK_VCOD map check both accepts identical maps and clears
-    // the host's pending map-transfer recipient; forcing it left the pair
-    // lobby stuck. Our host and joiner share the map file, so the real
-    // check passes on its own.
-    // jump(0x4cbc40, accept_map as usize as u32)?;
+// Hook targets, named after the Broodwar.map 1.16.1 symbol table where a
+// symbol exists.
 
-    jump(0x4b8f10, bwh_lobby_chat as usize as u32)?;
-    jump(0x484cc0, bwh_input_procs as usize as u32)?;
-    jump(0x48cd30, bwh_display_text as usize as u32)?;
-    jump(0x4212c0, bwh_missing_file as usize as u32)?;
-    const HASH: u32 = 0x47cdd0;
-    let original = win::read::<19>(unsafe { GetCurrentProcess() }, HASH)?;
-    shim(HASH, |base| {
+// The native UI entry point: headless replaces it with the engine loop.
+const WIN_MAIN: u32 = 0x4e0ae0;
+// Network glue failure paths that would open UI dialogs instead of exiting.
+const DO_NET_TBL_ERROR: u32 = 0x4bb300;
+const ERR_MESSAGE_BOX: u32 = 0x4208e0;
+const SYS_WARN_FILE_NOT_FOUND: u32 = 0x4212c0;
+// CRT signal handler: the replaced UI code paths raise signals, ignore them.
+const SIGNAL_HANDLER: u32 = 0x40c8d5;
+// Lobby glue: a start ping that would kick off the countdown UI, and the
+// lobby chat line printer. No symbols for either.
+const LOBBY_START: u32 = 0x44fd30;
+const LOBBY_CHAT: u32 = 0x4b8f10;
+// The lobby wait loop until every player may send turns. The replacement
+// polls the turn gate with a lag-drop timeout instead of driving the UI.
+const TIMEOUT_PROC_DROPDOWN: u32 = 0x4a3380;
+// In-game input and text output: the dispatcher doubles as the game
+// shutdown detector, chat and screen text go to the log.
+const SET_IN_GAME_INPUT_PROCS: u32 = 0x484cc0;
+const DISPLAY_TEXT_MESSAGE: u32 = 0x48cd30;
+// The native per-frame game hash check: the shim keeps the original check
+// and turns a failure into a fatal out-of-sync error.
+const CMD_GAME_HASH: u32 = 0x47cdd0;
+// The native CHK_VCOD map check. Only referenced by the commented-out
+// forced variant below.
+#[allow(dead_code)]
+const CHK_VCOD: u32 = 0x4cbc40;
+
+pub(super) fn install_headless() -> Result<(), String> {
+    jump(WIN_MAIN, win_main as usize as u32)?;
+    jump(DO_NET_TBL_ERROR, network_error as usize as u32)?;
+    jump(LOBBY_START, lobby_start as usize as u32)?;
+    jump(TIMEOUT_PROC_DROPDOWN, wait_for_players as usize as u32)?;
+    jump(ERR_MESSAGE_BOX, error_box as usize as u32)?;
+    jump(SIGNAL_HANDLER, ignore_signal as usize as u32)?;
+    // CHK_VCOD both accepts identical maps and clears the host's pending
+    // map-transfer recipient; forcing it left the pair lobby stuck. Our
+    // host and joiner share the map file, so the real check passes alone.
+    // jump(CHK_VCOD, accept_map as usize as u32)?;
+
+    jump(LOBBY_CHAT, bwh_lobby_chat as usize as u32)?;
+    jump(SET_IN_GAME_INPUT_PROCS, bwh_input_procs as usize as u32)?;
+    jump(DISPLAY_TEXT_MESSAGE, bwh_display_text as usize as u32)?;
+    jump(SYS_WARN_FILE_NOT_FOUND, bwh_missing_file as usize as u32)?;
+    let original = win::read::<19>(unsafe { GetCurrentProcess() }, CMD_GAME_HASH)?;
+    shim(CMD_GAME_HASH, |base| {
         let entry = base + 32;
         let mut code = Vec::new();
         // This game function takes EDI as input and returns the hash check in EAX.
@@ -115,7 +143,7 @@ pub(super) fn install_headless() -> Result<(), String> {
         x86::append_branch(&mut code, base, 0xe8, validate_hash as usize as u32);
         code.push(0xc3);
         code.resize(32, 0xcc);
-        code.extend(x86::trampoline(&original, HASH, entry)?);
+        code.extend(x86::trampoline(&original, CMD_GAME_HASH, entry)?);
         Ok(code)
     })
 }
@@ -250,25 +278,32 @@ extern "system" fn lobby_start(_: u32) {
 }
 
 unsafe extern "C" fn wait_for_players() {
+    // DropPlayers kicks everyone still lagging after the timeout below.
+    const DROP_PLAYERS: u32 = 0x4a3010;
+    const RECV_SAVE_TURNS: u32 = 0x486580;
     let started = GetTickCount();
     let mut last_log = None;
     while read::<u8>(engine::ALLOW_SEND_TURN) == 0 {
         Sleep(250);
         let now = GetTickCount();
         if now.wrapping_sub(started) >= 45_000 {
-            game_fn!(0x4a3010, unsafe extern "C" fn())(); // DropLaggingPlayers
+            game_fn!(DROP_PLAYERS, unsafe extern "C" fn())();
         }
         if last_log.is_none_or(|last| now.wrapping_sub(last) >= 5_000) {
             last_log = Some(now);
             println!("waiting for players...");
         }
         engine::receive_messages();
-        game_fn!(0x486580, unsafe extern "C" fn() -> i32)(); // RecvSaveTurns
+        game_fn!(RECV_SAVE_TURNS, unsafe extern "C" fn() -> i32)();
     }
 }
 
+// Return addresses in the caller of SetInGameInputProcs that mark the
+// normal game shutdown path.
+const GAME_SHUTDOWN_SITES: [u32; 2] = [0x46161a, 0x4616aa];
+
 unsafe extern "system" fn input_procs(return_address: u32) {
-    if matches!(return_address, 0x46161a | 0x4616aa) {
+    if GAME_SHUTDOWN_SITES.contains(&return_address) {
         engine::destroy_game();
         println!("game has ended");
         exit_game(0);
