@@ -1,6 +1,7 @@
 use super::{config, copy_c_string, engine, exit_game, fatal, game_fn, printable, read, Config};
 use crate::{runtime::Lock, win, x86};
-use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use core::arch::global_asm;
 use core::ffi::{c_char, c_void, CStr};
 use core::ptr::{null, null_mut};
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -99,31 +100,10 @@ pub(super) fn install_headless() -> Result<(), String> {
     // check passes on its own.
     // jump(0x4cbc40, accept_map as usize as u32)?;
 
-    shim(0x4b8f10, |base| {
-        // Push EAX (text) then the original stack argument (player).
-        let mut code = vec![0x50, 0xff, 0x74, 0x24, 0x08];
-        x86::append_branch(&mut code, base, 0xe8, lobby_chat as usize as u32);
-        code.extend([0xc2, 0x04, 0x00]); // ret 4
-        Ok(code)
-    })?;
-    shim(0x484cc0, |base| {
-        let mut code = vec![0xff, 0x34, 0x24]; // push [esp] (return address)
-        x86::append_branch(&mut code, base, 0xe8, input_procs as usize as u32);
-        code.push(0xc3);
-        Ok(code)
-    })?;
-    shim(0x48cd30, |base| {
-        let mut code = vec![0x50]; // push eax (text)
-        x86::append_branch(&mut code, base, 0xe8, display_text as usize as u32);
-        code.extend([0xc2, 0x0c, 0x00]); // ret 12
-        Ok(code)
-    })?;
-    shim(0x4212c0, |base| {
-        let mut code = vec![0x53, 0xff, 0x74, 0x24, 0x08]; // push EBX, then filename
-        x86::append_branch(&mut code, base, 0xe8, missing_file as usize as u32);
-        code.extend([0xc2, 0x08, 0x00]);
-        Ok(code)
-    })?;
+    jump(0x4b8f10, bwh_lobby_chat as usize as u32)?;
+    jump(0x484cc0, bwh_input_procs as usize as u32)?;
+    jump(0x48cd30, bwh_display_text as usize as u32)?;
+    jump(0x4212c0, bwh_missing_file as usize as u32)?;
     const HASH: u32 = 0x47cdd0;
     let original = win::read::<19>(unsafe { GetCurrentProcess() }, HASH)?;
     shim(HASH, |base| {
@@ -309,6 +289,56 @@ unsafe extern "system" fn missing_file(filename: *const c_char, error: u32) {
         engine::error_string(error),
         printable(filename)
     ));
+}
+
+// Calling-convention adapters for game functions whose arguments do not
+// match a Rust signature directly. Labels carry the leading underscore
+// that i686 Windows linkers expect on cdecl symbols.
+global_asm!(
+    // The game passes the chat text in EAX and the player id as the one
+    // callee-popped stack argument.
+    ".global _bwh_lobby_chat",
+    "_bwh_lobby_chat:",
+    "push eax",
+    "push dword ptr [esp + 8]",
+    "call {f}",
+    "ret 4",
+    f = sym lobby_chat,
+);
+global_asm!(
+    // The hook only needs the return address to recognize game shutdown.
+    ".global _bwh_input_procs",
+    "_bwh_input_procs:",
+    "push dword ptr [esp]",
+    "call {f}",
+    "ret",
+    f = sym input_procs,
+);
+global_asm!(
+    // The game passes the text in EAX and pops its 12 bytes of arguments.
+    ".global _bwh_display_text",
+    "_bwh_display_text:",
+    "push eax",
+    "call {f}",
+    "ret 12",
+    f = sym display_text,
+);
+global_asm!(
+    // The game passes the filename in EBX plus one stack argument.
+    ".global _bwh_missing_file",
+    "_bwh_missing_file:",
+    "push ebx",
+    "push dword ptr [esp + 8]",
+    "call {f}",
+    "ret 8",
+    f = sym missing_file,
+);
+
+extern "C" {
+    fn bwh_lobby_chat();
+    fn bwh_input_procs();
+    fn bwh_display_text();
+    fn bwh_missing_file();
 }
 
 extern "C" fn ignore_signal(_: u32, _: u32) -> u32 {

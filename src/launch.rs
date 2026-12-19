@@ -487,8 +487,23 @@ pub fn run(options: &Options) -> Result<u32, String> {
         .ok_or("StarCraft must have a working directory")?;
     let mut launcher = LauncherImage::read()?;
     let config = pack_config(options, directory)?;
+    // BWAPI 4.x ignores the registry InstallPath and locates bwapi.ini
+    // through the BWAPI_CONFIG_INI environment variable, so the child
+    // gets it derived from --installpath when provided
+    if let Some(path) = &options.install_path {
+        let ini = path.join("bwapi-data").join("bwapi.ini");
+        if ini.is_file() {
+            let current = env::var_os("BWAPI_CONFIG_INI");
+            if current.as_deref() != Some(ini.as_os_str()) {
+                // SAFETY: single-threaded startup before the child exists
+                unsafe { env::set_var("BWAPI_CONFIG_INI", &ini) };
+            }
+        }
+    }
     let exe_path = win::wide(exe.as_os_str())?;
-    let workdir = win::wide(directory.as_os_str())?;
+    // The game runs with the launcher's working directory so bots, logs, and
+    // dumps stay in the caller's folder instead of the game install dir.
+    let workdir = win::wide(env::current_dir().unwrap_or_else(|_| directory.to_owned()).as_os_str())?;
     let mut command_line: Vec<_> = [0x22]
         .into_iter()
         .chain(exe_path.iter().copied().take(exe_path.len() - 1))
