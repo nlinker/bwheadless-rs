@@ -1,5 +1,5 @@
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Options {
@@ -44,6 +44,38 @@ impl Default for Options {
             install_path: None,
         }
     }
+}
+
+/// The auto_menu map from the bwapi.ini beside the game executable, which
+/// is where BWAPI looks when BWAPI_CONFIG_INI is not set.
+fn auto_menu_map(exe: &Path) -> Result<Option<PathBuf>, String> {
+    let base = exe
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let ini = base.join("bwapi-data").join("bwapi.ini");
+    let Ok(text) = std::fs::read_to_string(&ini) else {
+        return Ok(None);
+    };
+    for line in text.lines() {
+        let line = line.trim_start();
+        if line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        let Some(value) = line.strip_prefix("map=") else {
+            continue;
+        };
+        let value = value.trim();
+        if !value.is_empty() {
+            let path = Path::new(value);
+            return Ok(Some(if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                base.join(path)
+            }));
+        }
+    }
+    Ok(None)
 }
 
 pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
@@ -125,16 +157,23 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
         if options.host {
             return Err("--single replaces --host: pass only one of them".into());
         }
-        if options.map.is_none() {
-            return Err("--single requires --map FILE".into());
-        }
         if !options.headful {
+            if options.map.is_none() {
+                // The engine builds the create record itself, before BWAPI
+                // loads, so the map must be known here. Without -m take the
+                // auto_menu map from the ini BWAPI itself would find.
+                options.map = auto_menu_map(&options.exe)?;
+                if options.map.is_none() {
+                    return Err("--single requires --map FILE".into());
+                }
+            }
             // Experimental: a headless single player game rides the proven
             // SMEM host flow alone, then the engine switches the match to
             // single player routing before the first frame.
             options.host = true;
             options.player_count = 1;
         }
+        // Headful leaves the map to BWAPI auto_menu, which reads the ini.
     }
     if options.host {
         if options.map.is_none() {
@@ -246,7 +285,8 @@ mod tests {
             .unwrap();
         assert!(headless.single && headless.host && headless.player_count == 1);
         assert!(parse_flags(&["--single", "-h", "1", "-m", "maps/(2)Map.scx"]).is_err());
-        assert!(parse_flags(&["--single", "--headful"]).is_err());
+        // Headful single needs no map: BWAPI auto_menu reads the ini.
+        assert!(parse_flags(&["--single", "--headful"]).is_ok_and(|o| o.is_some()));
         assert!(parse_flags(&["--single"]).is_err());
         let join = parse_flags(&["--single", "--headful", "-m", "maps/(2)Map.scx", "-j"])
             .unwrap()

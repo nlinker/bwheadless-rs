@@ -27,10 +27,12 @@ const USAGE: &str = "Usage: bwheadless [options]
       --headful               Run the game with its native UI
   -h, --host N                Host a headless melee game, starting once N
                               players (1..=8) have taken slots (requires --map)
-      --single                A single player game (requires --map). With
-                              --headful: BWAPI auto_menu against the built-in
-                              AI. Headless (experimental): a network match
-                              alone, switched to single player routing
+      --single                A single player game against the built-in AI.
+                              Headless (experimental): no lobby, no countdown;
+                              the map comes from -m or, failing that, the
+                              auto_menu map in bwapi-data/bwapi.ini beside
+                              the game executable. With --headful: BWAPI
+                              auto_menu reads the map from its own ini
   -j, --join                  Join a headless game (default)
   -n, --name NAME             Player name (default: playername)
   -g, --game NAME             Host game name or exact join filter
