@@ -18,6 +18,9 @@ pub struct Options {
     /// Exit cleanly once the frame counter reaches this value
     /// (0 = unlimited). A frame budget for batch runs.
     pub max_frames: u32,
+    /// Start StarCraft fully initialized but suspended and wait for
+    /// ENTER before letting it run: attach a debugger meanwhile.
+    pub debug_suspend: bool,
     pub name: String,
     pub game: String,
     pub map: Option<PathBuf>,
@@ -38,6 +41,7 @@ impl Default for Options {
             single: false,
             latency_frames: 0,
             max_frames: 0,
+            debug_suspend: false,
             name: "playername".into(),
             game: String::new(),
             map: None,
@@ -158,6 +162,7 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
             }
             "--installpath" => options.install_path = Some(value()?.into()),
             "--headful" => options.headful = true,
+            "--debug-suspend" => options.debug_suspend = true,
             "--single" => options.single = true,
             _ => return Err(format!("unknown option: {flag}")),
         }

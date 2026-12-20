@@ -388,6 +388,7 @@ fn setup_and_detach(
     child: &Child,
     launcher: &mut LauncherImage,
     config: &[u8],
+    debug_suspend: bool,
 ) -> Result<(), String> {
     loop {
         let mut event: DEBUG_EVENT = unsafe { zeroed() };
@@ -441,6 +442,16 @@ fn setup_and_detach(
         if detached {
             if unsafe { DebugActiveProcessStop(child.pid) } == 0 {
                 return Err(win::error("DebugActiveProcessStop"));
+            }
+            if debug_suspend {
+                println!(
+                    "StarCraft pid {} initialized and suspended: attach a debugger, then press ENTER to resume",
+                    child.pid
+                );
+                let mut line = String::new();
+                std::io::stdin()
+                    .read_line(&mut line)
+                    .map_err(|error| format!("reading stdin while waiting for the debugger: {error}"))?;
             }
             if unsafe { ResumeThread(child.thread.0) } == u32::MAX {
                 return Err(win::error("ResumeThread"));
@@ -542,7 +553,7 @@ pub fn run(options: &Options) -> Result<u32, String> {
     if unsafe { SetConsoleCtrlHandler(Some(console_event), 1) } == 0 {
         return Err(win::error("SetConsoleCtrlHandler"));
     }
-    setup_and_detach(&child, &mut launcher, &config)?;
+    setup_and_detach(&child, &mut launcher, &config, options.debug_suspend)?;
     if unsafe { WaitForSingleObject(child.process.0, INFINITE) } != 0 {
         return Err(win::error("WaitForSingleObject"));
     }

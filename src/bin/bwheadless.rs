@@ -50,6 +50,8 @@ const USAGE: &str = "Usage: bwheadless [options]
       --max-frames N         Exit cleanly once the frame counter reaches N
                               (default: 0 = unlimited). A frame budget for
                               batch runs
+      --debug-suspend        Start StarCraft initialized but suspended and
+                              wait for ENTER: attach a debugger meanwhile
       --help                  Show this help
 ";
 
