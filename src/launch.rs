@@ -226,6 +226,7 @@ fn pack_config(options: &Options, directory: &Path) -> Result<Vec<u8>, String> {
         options.player_count,
         u32::from(options.single),
         u32::from(options.latency_frames),
+        options.max_frames,
         options.race as u32,
         options.provider,
         options

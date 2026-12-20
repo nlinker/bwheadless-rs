@@ -35,6 +35,7 @@ pub struct Config {
     pub player_count: u32,
     pub single: u32,
     pub latency_frames: u32,
+    pub max_frames: u32,
     pub race: i32,
     pub provider: u32,
     pub lan_address: u32,

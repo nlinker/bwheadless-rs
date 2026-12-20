@@ -15,6 +15,9 @@ pub struct Options {
     /// Higher values trade input latency for throughput: 0/3 ~61 fps,
     /// 6 ~116 fps, 12 hangs the pair on this build.
     pub latency_frames: u8,
+    /// Exit cleanly once the frame counter reaches this value
+    /// (0 = unlimited). A frame budget for batch runs.
+    pub max_frames: u32,
     pub name: String,
     pub game: String,
     pub map: Option<PathBuf>,
@@ -34,6 +37,7 @@ impl Default for Options {
             player_count: 0,
             single: false,
             latency_frames: 0,
+            max_frames: 0,
             name: "playername".into(),
             game: String::new(),
             map: None,
@@ -145,6 +149,12 @@ pub fn parse(args: &[String]) -> Result<Option<Options>, String> {
                 options.latency_frames = value
                     .parse()
                     .map_err(|_| format!("invalid latency frame count: {value}"))?;
+            }
+            "--max-frames" => {
+                let value = value()?;
+                options.max_frames = value
+                    .parse()
+                    .map_err(|_| format!("invalid frame limit: {value}"))?;
             }
             "--installpath" => options.install_path = Some(value()?.into()),
             "--headful" => options.headful = true,
@@ -271,6 +281,11 @@ mod tests {
         assert_eq!(short.latency_frames, 3);
         assert!(parse_flags(&["-h", "1", "-m", "maps/(2)Map.scx", "-gs", "256"]).is_err());
         assert!(parse_flags(&["-h", "1", "-m", "maps/(2)Map.scx", "-gs"]).is_err());
+        let limited =
+            parse_flags(&["--single", "-m", "maps/(2)Map.scx", "--max-frames", "500"]).unwrap();
+        assert_eq!(limited.unwrap().max_frames, 500);
+        assert!(parse_flags(&["--max-frames", "x"]).is_err());
+        assert!(parse_flags(&["--max-frames"]).is_err());
     }
 
     #[test]

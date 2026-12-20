@@ -47,6 +47,9 @@ const USAGE: &str = "Usage: bwheadless [options]
   -gs, --latency-frames N    Host only: frames per network turn (default: 0).
                               Higher values run faster: 6 is roughly twice
                               the throughput of 0 or 3, 12 hangs a pair
+      --max-frames N         Exit cleanly once the frame counter reaches N
+                              (default: 0 = unlimited). A frame budget for
+                              batch runs
       --help                  Show this help
 ";
 

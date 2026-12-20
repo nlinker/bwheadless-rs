@@ -361,6 +361,10 @@ unsafe fn play(config: &Config) -> Result<(), String> {
     let t_loop = GetTickCount();
 
     while read::<i32>(GAME_STATE) != 0 {
+        if config.max_frames != 0 && read::<i32>(0x57f23c) >= config.max_frames as i32 {
+            println!("frame limit reached");
+            break;
+        }
         receive_messages();
         write(0x51ce94, 0i32); // nextTickCount
         asm!("mov edx, 0x4d9670", "call edx", in("ecx") 0i32, clobber_abi("C")); // GameLoop_State
